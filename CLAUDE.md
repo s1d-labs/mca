@@ -48,7 +48,7 @@ text is on home.s1d.me → Docs → Scraper guide (Part 2), and on team boxes at
 - Source: www.mca.gov.in → Data & Reports → Company/LLP Information → "Incorporated Or Closed During The Month", accordion
   "Master Details of Companies Registered": one Excel file per month (DMS folder `403`), 2016-01 to now. Folder `402` is the
   struck-off/closed list (not F03; one file there is titled "registered" but holds a strike-off report).
-- Akamai answers 403 to python-requests and curl from everywhere (box, Indian proxies, India servers). `mcaportal.py` uses
+- Akamai answers 403 to python-requests and curl from everywhere (box, Indian proxies). `mcaportal.py` uses
   curl_cffi with `impersonate="chrome"` (a browser TLS/HTTP2 fingerprint), which gets 200 from the box in Germany, through the
   proxies and from GitHub runners (the `check` workflow runs it). No proxy, no captcha, no login. No health check: the hub's plain
   check would get 403 and hold the work. `max_workers=1`.
@@ -287,36 +287,25 @@ per thread. `HubClient` is thread-safe for `record`, `metric`, `failure`, `uploa
 - Fetching what is already stored, when the site's ids allow checking first.
 - Renaming tasks in `scrape.json` without updating the projects' pool entries (`set_pool`).
 
-## India pool servers (`geo`)
+## Sites that refuse requests from outside India
 
-Many Indian government sites (most `.gov.in` / `.nic.in`) refuse requests from outside India. GitHub runners are in the US/EU and the
-team boxes are in Germany, so those sites time out or answer 403 there.
-
-- `set_pool(..., geo="IN")` in `setup_family.py` sends that project's work **only** to the hub's pool servers in India (`vpsin`,
-  `vpsin2`: 10 workers on 5 Indian IPs); GitHub runners never get it. Projects without `geo` run only on GitHub runners.
-  `geo=""` moves a project back. Run the **Setup** workflow after changing it. India capacity is small (10 workers against a few
-  hundred GitHub ones), so `geo` suits the sites that need it.
-- On a pool server a task runs the same way as on GitHub: a checkout of this repo at `main` (fetched again every 5 minutes) in its own
-  venv with `scrape-hub-client`, `setup` from `scrape.json` re-run when the commit changes, the same `SCRAPE_*` env vars, and the
-  client signs in with the server's token. No code changes.
-- It runs as an unprivileged user without `sudo`: `playwright install --with-deps chromium` runs without `--with-deps` (Chromium's
-  libraries are already there); other setup steps that need root won't work there. Per worker: 1.5 GB RAM, 1.5 CPU, a restart every
-  6 hours. The servers reach the internet and scrape.s1d.me only.
-- Testing: an India-only site times out from a team box, so parsing is tested offline with saved pages (`tests/pages/` +
-  `tests/test_parse.py`). After Setup, scrape.s1d.me → Runners → *Working now* shows the India servers on the project, and its runs
-  are listed under `server/vpsin` / `server/vpsin2`.
-- Full page: home.s1d.me/docs/15-india-servers (in team boxes: `/usr/local/share/team-docs/15-india-servers.md`).
+- Many Indian government sites (`.gov.in` / `.nic.in`) refuse requests from outside India. GitHub runners are in the US/EU.
+- The hub lends two kinds of proxy: **Indian** (`IN`) and **foreign** (`US`, `SG`, `IE`). For a site that refuses GitHub's runners, use
+  `proxy="IN"` in `set_pool` (next section). For a site that answers them, use neither.
+- An old `geo` value counts as `proxy`.
+- Run the **Setup** workflow after a change to `set_pool`.
+- Testing: parse saved pages offline (`tests/pages/` + `tests/test_parse.py`); `myproxy run scrape-check --items 2` checks a
+  scraper end to end through an Indian IP.
 
 ## Proxies (`proxy="IN"`)
 
-The hub has 10 static proxies in Mumbai (10 Indian IPs). Sites that refuse foreign visitors (most `.gov.in` / `.nic.in`) answer
-through them. They are the first choice for India-only sites: the work runs on the pool's GitHub runners, which have far more
-capacity than the India servers.
+The hub lends Indian and foreign proxies (counts: scrape.s1d.me → Runners → Proxies). Sites that refuse foreign visitors (most `.gov.in` / `.nic.in`) answer
+through an Indian one. The work runs on the pool's GitHub runners.
 
 - `set_pool(..., proxy="IN")` in `setup_family.py` (then run the **Setup** workflow): GitHub pool workers take that project's work and
   **each worker borrows one proxy** for its assignment (one worker per IP). With no proxy free the project waits; the hub starts no
   more runs than there are free proxies. A family borrows at most 4 at once by default (the hub owner changes it per family).
-  `proxy=""` turns it off. `geo="IN"` and `proxy="IN"` together: both the India servers and proxied GitHub workers take the work.
+  `proxy=""` turns it off.
 - The task gets the proxy in `HTTPS_PROXY` / `HTTP_PROXY` (requests, httpx, urllib3, curl, pip use them by themselves) and in
   `SCRAPE_PROXY` for code that sets a proxy explicitly; `SCRAPE_PROXY_LABEL` / `SCRAPE_PROXY_EXIT` name it. Calls to scrape.s1d.me
   and GitHub go direct, and the URL is masked in the GitHub log. Playwright takes the login separately:
